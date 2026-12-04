@@ -11,13 +11,17 @@ import java.util.List;
 import java.util.UUID;
 
 public class ReservationService {
+    //Repository injection
     private final StudyRoomRepository roomRepository;
     private final ReservationRepository reservationRepository;
 
+    //Chain of responsibility injection
+    private final ReservationCheck firstCheck;
     public ReservationService(StudyRoomRepository roomRepository,
-                              ReservationRepository reservationRepository){
+                              ReservationRepository reservationRepository, ReservationCheck firstCheck){
         this.roomRepository = roomRepository;
         this.reservationRepository = reservationRepository;
+        this.firstCheck = firstCheck;
     }
 
     //check availability when creating a reservation
@@ -34,44 +38,8 @@ public class ReservationService {
                                      LocalDateTime endTime,
                                      String reservationId) {
 
-        //find selected room by user
-        StudyRoom room = roomRepository.getById(roomId);
-
-        /*return false when room unavailable,
-        not allowing creation/modification
-        */
-        if (room == null || !room.isAvailable()) {
-            return false;
-        }
-
-        //validate start time is before end time
-        if (!startTime.isBefore(endTime)) {
-            return false;
-        }
-
-        for (Reservation reservation : reservationRepository.getReservations()) {
-
-            //skip reservation being modified
-            if (reservation.getReservationId().equals(reservationId)) {
-                continue;
-            }
-
-            //room found + available
-            /*
-            skip over cancelled reservations, which allows new or modified
-            reservations to use its time slot
-            */
-            if (reservation.getRoomId().equals(roomId)
-                    && reservation.getStatus() != ReservationStatus.CANCELLED) {
-
-                if (startTime.isBefore(reservation.getEndTime())
-                        && endTime.isAfter(reservation.getStartTime())) {
-                    return false;
-                }
-            }
-        }
-
-        return true;
+        //chain of responsibility implementation
+        return firstCheck.check(roomId, startTime, endTime, reservationId);
     }
 
     //finds all rooms available for a given time period.
@@ -118,16 +86,13 @@ public class ReservationService {
     }
 
     //Feature 2: modify reservation
-    public Reservation modifyReservation(String reservationId,
-                                         String roomId,
-                                         LocalDateTime startTime,
-                                         LocalDateTime endTime){
+    public Reservation modifyReservation(String reservationId, String roomId,
+                                         LocalDateTime startTime, LocalDateTime endTime) {
+
         //check reservation exists
         Reservation reservation = reservationRepository.getById(reservationId);
 
-        //ensure reservation exists and is confirmed
-        if (reservation == null ||
-                reservation.getStatus() != ReservationStatus.CONFIRMED) {
+        if (reservation == null) {
             return null;
         }
 
@@ -136,8 +101,10 @@ public class ReservationService {
             return null;
         }
 
-        //modify reservation
-        reservation.modify(roomId, startTime, endTime);
+        //attempt to modify reservation
+        if (!reservation.modify(roomId, startTime, endTime)) {
+            return null;
+        }
 
         //save updated reservation
         reservationRepository.save(reservation);
@@ -145,20 +112,20 @@ public class ReservationService {
         return reservation;
     }
 
-    //Feature 3: cancel reservation:
-    public Reservation cancelReservation(String reservationId){
+    //Feature 3: cancel reservation
+    public Reservation cancelReservation(String reservationId) {
 
         //check reservation exists
         Reservation reservation = reservationRepository.getById(reservationId);
 
-        //ensure reservation exists and is confirmed
-        if (reservation == null ||
-                reservation.getStatus() != ReservationStatus.CONFIRMED) {
+        if (reservation == null) {
             return null;
         }
 
-        //cancel reservation
-        reservation.cancel();
+        //attempt to cancel reservation, if unsuccessful return null
+        if (!reservation.cancel()) {
+            return null;
+        }
 
         //save updated reservation
         reservationRepository.save(reservation);
@@ -167,19 +134,19 @@ public class ReservationService {
     }
 
     //Feature 4: check in
-    public Reservation checkIn(String reservationId){
+    public Reservation checkIn(String reservationId) {
 
         //check reservation exists
         Reservation reservation = reservationRepository.getById(reservationId);
 
-        //ensure reservation exists and is confirmed
-        if (reservation == null ||
-                reservation.getStatus() != ReservationStatus.CONFIRMED) {
+        if (reservation == null) {
             return null;
         }
 
-        //check in reservation
-        reservation.checkIn();
+        //attempt to check in
+        if (!reservation.checkIn()) {
+            return null;
+        }
 
         //save updated reservation
         reservationRepository.save(reservation);
